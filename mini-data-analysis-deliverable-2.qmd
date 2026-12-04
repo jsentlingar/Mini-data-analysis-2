@@ -37,7 +37,7 @@ First, write out the two research questions you defined in Milestone 1. If you'd
 
 <!-------------------------- Start your work below ---------------------------->
 
-Q1 (Primary):  Is there a relationship between self-reported expertise and money spent of equipment?
+Q1 (Primary):  Is there a relationship between self-reported expertise and money spent on equipment?
 
 Q2 (Secondary):  Does this relationship differ by home brew method?
 
@@ -96,6 +96,16 @@ tidy_coffee <- coffee |>
         #New addition, change spent to a factor
         spent = factor(spent, levels = spent_levels))
 
+tidy_coffee <- tidy_coffee |>
+  mutate(brew_method = case_when(
+    brew_method == "Pod/capsule machine (e.g. Keurig/Nespresso)" ~ "Pod machine",
+    brew_method == "Coffee brewing machine (e.g. Mr. Coffee)"   ~ "Drip machine",
+    .default = brew_method   # leaves every other value as it is
+  ))
+
+person_level <- tidy_coffee |>
+  distinct(id, expertise, spent) |>
+  mutate(spent_rank = as.integer(spent))
 
 head(tidy_coffee)
 ```
@@ -122,15 +132,21 @@ Clearly label the variable that is being plotted in each plot. Make sure the out
 <!-------------------------- Start your work below ---------------------------->
 ```{r}
 tidy_coffee |>
-    ggplot(aes(expertise)) +
-    geom_histogram()
+  select(id, expertise, spent) |>
+  distinct() |>
+  ggplot(aes(expertise)) +
+  geom_histogram(binwidth = 1) + 
+  labs(title = "Distribution of Self-rated Expertise", x = "Self-rated expertise (1-10)", y = "Number of respondents")
 
+tidy_coffee |>
+  select(id, expertise, spent) |>
+  distinct() |>
+  ggplot(aes(x = spent, y = after_stat(prop), group = 1)) +
+  geom_bar() +
+  labs(title = "Proportion of respondents by spending level", x = "Amount spent", y = "Proportion of respondents")
 ```
 
 <!----------------------------------------------------------------------------->
-
-
-
 
 # Task 3: Exploring Relationships
 
@@ -163,38 +179,71 @@ All of your plots should follow the guidelines presented in class with clear axi
 
 **Primary Question:**
 
-Task:
-
+Task: G2, G3
 
 ```{r}
 # Plot 1
-
+person_level |>
+  ggplot(aes(x = spent_rank, y = expertise)) +
+  geom_boxplot(aes(group = spent_rank)) +
+  geom_jitter(alpha = 0.2) +
+  geom_smooth(method = "lm", se = TRUE) +
+  scale_x_continuous(breaks = 1:7, labels = spent_levels) +
+  labs(
+    title = "Self-rated Expertise by Coffee Equipment Spending",
+    x = "Spent on equipment in past 5 years",
+    y = "Self-rated expertise (1-10)"
+  ) +
+  theme(axis.text.x = element_text(angle = 30, hjust = 1))
 ```
 
-
-Discussion:
+Discussion:  There is a clear upward trend.  Expertise rises as overall spending on equipment in the past 5 years increases.
 
 **Secondary Question:**
 
-Task:
-
+Task: G6
 
 ```{r}
 # Plot 2
+coffee_ranked <- tidy_coffee |>
+  mutate(spent_rank = as.integer(spent))
+
+coffee_ranked |>
+  ggplot(aes(x = spent_rank, y = expertise)) +
+  geom_boxplot(aes(group = spent_rank)) +
+  geom_jitter(alpha = 0.1) +
+  geom_smooth(method = "lm", se = TRUE) +
+  facet_wrap(~ brew_method) +
+  scale_x_continuous(breaks = 1:7, labels = spent_levels) +
+  labs(
+    title = "Expertise vs. Equipment Spending, by Home Brew Method",
+    x = "Spent on equipment in past 5 years",
+    y = "Self-rated expertise (1-10)"
+  ) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1, size = 7))
 ```
 
-Discussion:
-
+Discussion: All graphs in this plot also have a clear upwards trend.  What is more interesting, however, is that people tend to spend much more money when their home brew method is espresso or pour over.  Specifically for espresso, the majority of its points sit at $500-$1000, or above $1000.  However, the slope in each graph seems to be roughly the same, indicating that there is not a difference for each homebrew method.
 
 <!----------------------------------------------------------------------------->
-
-
 
 ### 3.2: Fit a Model **(3 points)**
 
 Fit a linear model or run a hypothesis test that provides insight on this variable with respect to the research question. Store the model object as a variable, and print its output to screen. 
 
 <!-------------------------- Start your work below ---------------------------->
+Q1 hypotheses:
+
+H0: There is no linear relationship between money spent on coffee equipment in the past 5 years and self-rated expertise (the slope of spent_rank is 0).
+
+HA: There is a linear relationship between money spent on coffee equipment in the past 5 years and self-rated expertise (the slope of spent_rank is not 0).
+
+```{r}
+model_q1 <- lm(expertise ~ spent_rank, data = person_level)
+model_q1
+```
+
+I chose to model the primary question.  I did this because there seemed to be a clearer relationship from the graph that I made for the primary question.
 
 <!----------------------------------------------------------------------------->
 
@@ -207,6 +256,12 @@ Produce something relevant from your fitted model: either predictions on Y, or a
 -   Obtain your results using the `moderndive` package we have used in class.
 
 <!-------------------------- Start your work below ---------------------------->
+
+```{r}
+get_regression_table(model_q1)
+```
+
+The model has an intercept of 3.52 (estimate column) and spent_rank has a coefficient of .475 (estimate column).  This means that when spent_rank = 0 (this is not a real spending bracket so the intercept has no practical meaning) expertise = 3.52.  The .475 means that for every one bracket increase in spent_rank, predicted expertise increases by .475.  The p_value for spent_rank is < 0.001, which is less than 0.05.  So we reject the null hypothesis.
 
 <!----------------------------------------------------------------------------->
 
@@ -222,6 +277,9 @@ Take a summary table that you made from Task 2.1, and write it as a csv file in 
 -   **Reproducibility criteria**: You should be able to delete the csv file, and remake it simply by rendering this `.qmd` file.
 
 <!-------------------------- Start your work below ---------------------------->
+```{r}
+write_csv(expertise_summary, here::here("output", "expertise_summary.csv"))
+```
 
 <!----------------------------------------------------------------------------->
 
@@ -233,10 +291,14 @@ Write your model object from Task 3.2 to an R binary file (an RDS), and load it 
 
 <!-------------------------- Start your work below ---------------------------->
 
+```{r}
+saveRDS(model_q1, here::here("output", "model_q1.rds"))
+
+model_q1_loaded <- readRDS(here::here("output", "model_q1.rds"))
+model_q1_loaded
+```
+
 <!----------------------------------------------------------------------------->
-
-
-
 
 # Task 5: Tidy Your Submission Overall 
 
@@ -259,9 +321,6 @@ Minimum contents of the README file:
 -   In a sentence or two, explains what this repository is, so that future-you or someone else stumbling on your repository can be oriented to the repository.
 -   List the files/folders contained in the repository
 -   In a sentence or two, briefly explains how to engage with the repository. You can assume the person reading knows the material from CSI 2300. Basically, if a visitor to your repository wants to explore your project, what should they know? How can they reproduce your report?
-
-
-
 
 ### 5.4 Generative AI Disclosure  **(3 points)**
 
@@ -287,12 +346,9 @@ Here is an example of a specific, explicit debug:
 
 ## Generative AI Statement 
 
-Generative AI (through [LIST MODELS USED, i.e. ChatGPT, CoPilot)] was used to 
-help me complete  this assignment in the following ways. 
+Generative AI (Claude] was used to help me complete  this assignment in the following ways. 
 
-1. [Describe here]
-
-2. [Describe here]
+1. Debugging a boxplot that wasn't splitting by group.
 
 ...
 
@@ -310,11 +366,7 @@ Generative AI was not used in any way throughout this assignment.
 
 ```
 
-
 Assessments suspected of having AI-generated text and/or code, or assignments where the Generative AI use was not disclosed, will be flagged and temporarily assigned a grade of zero. Students will be required to meet with the instructor to receive a grade.
-
-
-
 
 ### 5.5 Output **(4 points)**
 
@@ -324,9 +376,6 @@ All output on GitHub is readable, recent and relevant:
 -   All rendered `.md` files are viewable without errors on Github. Examples of errors: Missing plots, "Sorry about that, but we can't show files that are this big right now" messages, error messages from broken R code
 -   All of these output files are up-to-date -- that is, they haven't fallen behind after the source (`.qmd`) files have been updated.
 -   There should be no relic output files. For example, if you were rendering a `.qmd` to `.html`, but then changed the output to be only a markdown file, then the `.html` file is a relic and should be deleted.
-
-
-
 
 # Step 4: Submission 
 
